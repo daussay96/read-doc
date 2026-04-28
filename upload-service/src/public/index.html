@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OCR-PIPE · Image Text Extractor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:       #0a0a0f;
+    --surface:  #13131a;
+    --border:   #1e1e2e;
+    --accent:   #7c6aff;
+    --accent2:  #ff6a9b;
+    --text:     #e2e2f0;
+    --muted:    #6b6b8a;
+    --green:    #4ade80;
+    --yellow:   #fbbf24;
+    --red:      #f87171;
+    --mono:     'Space Mono', monospace;
+    --sans:     'DM Sans', sans-serif;
+    --radius:   12px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Animated grid background ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(124,106,255,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(124,106,255,.04) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative; z-index: 1;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; gap: 16px;
+    margin-bottom: 48px;
+  }
+  .logo {
+    width: 44px; height: 44px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 10px;
+    display: grid; place-items: center;
+    font-family: var(--mono); font-weight: 700; font-size: 14px;
+    letter-spacing: -1px; color: #fff;
+    box-shadow: 0 0 24px rgba(124,106,255,.4);
+  }
+  .brand h1 {
+    font-family: var(--mono); font-size: 18px; font-weight: 700;
+    letter-spacing: 2px; text-transform: uppercase;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .brand p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+  .pipeline-badge {
+    margin-left: auto;
+    display: flex; gap: 6px; align-items: center;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 20px; padding: 6px 14px;
+    font-size: 11px; font-family: var(--mono); color: var(--muted);
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 6px var(--green); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── Pipeline diagram ── */
+  .pipeline {
+    display: flex; align-items: center; gap: 0;
+    margin-bottom: 40px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    overflow-x: auto;
+  }
+  .pipe-step {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 6px; min-width: 80px;
+  }
+  .pipe-icon {
+    width: 40px; height: 40px; border-radius: 8px;
+    display: grid; place-items: center; font-size: 18px;
+    background: var(--border);
+  }
+  .pipe-step span { font-size: 10px; color: var(--muted); text-align: center;
+    font-family: var(--mono); text-transform: uppercase; letter-spacing: 1px; }
+  .pipe-arrow {
+    flex: 1; height: 2px; min-width: 20px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    position: relative; margin: 0 4px; margin-bottom: 22px;
+  }
+  .pipe-arrow::after {
+    content: '▶'; position: absolute; right: -6px; top: -7px;
+    color: var(--accent2); font-size: 10px;
+  }
+
+  /* ── Upload zone ── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    padding: 48px 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .2s;
+    background: var(--surface);
+    position: relative; overflow: hidden;
+    margin-bottom: 32px;
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(124,106,255,.06);
+  }
+  .upload-zone.drag-over { transform: scale(1.01); }
+  .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upload-icon { font-size: 40px; margin-bottom: 12px; }
+  .upload-zone h2 { font-size: 16px; font-weight: 500; margin-bottom: 6px; }
+  .upload-zone p  { font-size: 13px; color: var(--muted); }
+  .upload-zone .hint {
+    margin-top: 16px; font-size: 11px; color: var(--muted);
+    font-family: var(--mono);
+    display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+  }
+  .hint-tag {
+    background: var(--border); border-radius: 4px;
+    padding: 2px 8px;
+  }
+
+  /* ── Progress bar ── */
+  #upload-progress { display: none; margin-bottom: 32px; }
+  .progress-label {
+    font-size: 12px; font-family: var(--mono); color: var(--muted);
+    margin-bottom: 8px; display: flex; justify-content: space-between;
+  }
+  .progress-bar {
+    height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 2px;
+    transition: width .3s;
+    width: 0%;
+  }
+
+  /* ── Jobs list ── */
+  .section-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .section-title {
+    font-family: var(--mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 2px; color: var(--muted);
+  }
+  .refresh-btn {
+    background: none; border: 1px solid var(--border); color: var(--muted);
+    border-radius: 6px; padding: 4px 10px; font-size: 11px; cursor: pointer;
+    font-family: var(--mono); transition: all .2s;
+  }
+  .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  #jobs-list { display: flex; flex-direction: column; gap: 10px; }
+
+  .job-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    transition: border-color .2s;
+    animation: slideIn .3s ease;
+  }
+  @keyframes slideIn { from { opacity:0; transform: translateY(8px); } }
+  .job-card:hover { border-color: #2a2a3e; }
+  .job-card.done  { border-left: 3px solid var(--green); }
+  .job-card.pending { border-left: 3px solid var(--yellow); }
+  .job-card.failed  { border-left: 3px solid var(--red); }
+
+  .job-header {
+    display: flex; align-items: center; gap: 12px; margin-bottom: 10px;
+  }
+  .job-status {
+    font-size: 10px; font-family: var(--mono); text-transform: uppercase;
+    letter-spacing: 1px; padding: 3px 8px; border-radius: 4px;
+    font-weight: 700;
+  }
+  .status-pending { background: rgba(251,191,36,.15); color: var(--yellow); }
+  .status-done    { background: rgba(74,222,128,.15);  color: var(--green); }
+  .status-failed  { background: rgba(248,113,113,.15); color: var(--red); }
+
+  .job-filename { font-size: 13px; font-weight: 500; flex: 1; }
+  .job-time { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+  .job-text {
+    background: #0d0d14;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 200px;
+    overflow-y: auto;
+    position: relative;
+  }
+  .job-text::-webkit-scrollbar { width: 4px; }
+  .job-text::-webkit-scrollbar-track { background: transparent; }
+  .job-text::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .copy-btn {
+    position: absolute; top: 8px; right: 8px;
+    background: var(--border); border: none; color: var(--muted);
+    border-radius: 4px; padding: 3px 8px; font-size: 10px;
+    font-family: var(--mono); cursor: pointer; transition: all .2s;
+  }
+  .copy-btn:hover { background: var(--accent); color: #fff; }
+
+  .pending-anim {
+    display: flex; gap: 4px; align-items: center;
+    color: var(--yellow); font-size: 12px; font-family: var(--mono);
+  }
+  .spinner {
+    width: 14px; height: 14px; border: 2px solid rgba(251,191,36,.3);
+    border-top-color: var(--yellow); border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .empty-state {
+    text-align: center; padding: 48px;
+    color: var(--muted); font-size: 13px;
+    border: 1px dashed var(--border); border-radius: var(--radius);
+  }
+  .empty-state .icon { font-size: 32px; margin-bottom: 12px; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 18px;
+    font-size: 13px; font-family: var(--mono);
+    box-shadow: 0 8px 32px rgba(0,0,0,.4);
+    animation: toastIn .3s ease;
+    z-index: 100;
+  }
+  @keyframes toastIn { from { opacity:0; transform: translateY(10px); } }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- Header -->
+  <header>
+    <div class="logo">OP</div>
+    <div class="brand">
+      <h1>OCR-PIPE</h1>
+      <p>Image → Queue → Tesseract → Text</p>
+    </div>
+    <div class="pipeline-badge">
+      <span class="dot"></span>
+      Pipeline active
+    </div>
+  </header>
+
+  <!-- Pipeline diagram -->
+  <div class="pipeline">
+    <div class="pipe-step">
+      <div class="pipe-icon">📤</div>
+      <span>Upload</span>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-step">
+      <div class="pipe-icon">🗄️</div>
+      <span>MinIO</span>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-step">
+      <div class="pipe-icon">🐇</div>
+      <span>RabbitMQ</span>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-step">
+      <div class="pipe-icon">🔍</div>
+      <span>Tesseract</span>
+    </div>
+    <div class="pipe-arrow"></div>
+    <div class="pipe-step">
+      <div class="pipe-icon">📝</div>
+      <span>Result</span>
+    </div>
+  </div>
+
+  <!-- Upload zone -->
+  <div class="upload-zone" id="drop-zone">
+    <input type="file" id="file-input" accept="image/*" multiple>
+    <div class="upload-icon">🖼️</div>
+    <h2>Drop an image to extract text</h2>
+    <p>or click to browse your files</p>
+    <div class="hint">
+      <span class="hint-tag">JPG</span>
+      <span class="hint-tag">PNG</span>
+      <span class="hint-tag">BMP</span>
+      <span class="hint-tag">TIFF</span>
+      <span class="hint-tag">WEBP</span>
+      <span class="hint-tag">max 10 MB</span>
+    </div>
+  </div>
+
+  <!-- Upload progress -->
+  <div id="upload-progress">
+    <div class="progress-label">
+      <span id="progress-text">Uploading…</span>
+      <span id="progress-pct">0%</span>
+    </div>
+    <div class="progress-bar">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+  </div>
+
+  <!-- Jobs -->
+  <div class="section-header">
+    <div class="section-title">Jobs</div>
+    <button class="refresh-btn" onclick="loadJobs()">↻ Refresh</button>
+  </div>
+  <div id="jobs-list">
+    <div class="empty-state">
+      <div class="icon">📭</div>
+      <div>No jobs yet – upload an image to get started</div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+const pollers = {};   // jobId → intervalId – polls pending jobs every 2s
+
+// ─── Upload handler ───────────────────────────────────────────────────────────
+document.getElementById('file-input').addEventListener('change', (e) => {
+  [...e.target.files].forEach(uploadFile);
+  e.target.value = '';          // reset so same file can be re-uploaded
+});
+
+// Drag-and-drop
+const zone = document.getElementById('drop-zone');
+zone.addEventListener('dragover',  (e) => { e.preventDefault(); zone.classList.add('drag-over'); });
+zone.addEventListener('dragleave', ()  => zone.classList.remove('drag-over'));
+zone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  zone.classList.remove('drag-over');
+  [...e.dataTransfer.files].filter(f => f.type.startsWith('image/')).forEach(uploadFile);
+});
+
+async function uploadFile(file) {
+  const progressEl = document.getElementById('upload-progress');
+  const fillEl     = document.getElementById('progress-fill');
+  const pctEl      = document.getElementById('progress-pct');
+  const textEl     = document.getElementById('progress-text');
+
+  progressEl.style.display = 'block';
+  textEl.textContent = `Uploading ${file.name}…`;
+
+  const fd = new FormData();
+  fd.append('image', file);
+
+  // XHR gives us upload progress; fetch does not
+  const xhr = new XMLHttpRequest();
+  xhr.upload.addEventListener('progress', (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 100);
+      fillEl.style.width = pct + '%';
+      pctEl.textContent  = pct + '%';
+    }
+  });
+
+  xhr.open('POST', '/upload');
+  xhr.onload = () => {
+    progressEl.style.display = 'none';
+    fillEl.style.width = '0%';
+    if (xhr.status === 200) {
+      const { jobId } = JSON.parse(xhr.responseText);
+      showToast(`✅ Job enqueued: ${jobId.slice(0,8)}…`);
+      addJobCard(jobId, file.name);      // optimistic UI
+      startPolling(jobId);
+    } else {
+      showToast('❌ Upload failed');
+    }
+  };
+  xhr.send(fd);
+}
+
+// ─── Job cards ────────────────────────────────────────────────────────────────
+function addJobCard(jobId, filename) {
+  const list = document.getElementById('jobs-list');
+
+  // Remove empty state if present
+  const empty = list.querySelector('.empty-state');
+  if (empty) empty.remove();
+
+  const card = document.createElement('div');
+  card.className = 'job-card pending';
+  card.id = `job-${jobId}`;
+  card.innerHTML = `
+    <div class="job-header">
+      <span class="job-status status-pending">pending</span>
+      <span class="job-filename">${escHtml(filename)}</span>
+      <span class="job-time">${new Date().toLocaleTimeString()}</span>
+    </div>
+    <div class="pending-anim">
+      <div class="spinner"></div>
+      <span>Waiting for worker…</span>
+    </div>`;
+  list.prepend(card);
+}
+
+function updateJobCard(jobId, job) {
+  const card = document.getElementById(`job-${jobId}`);
+  if (!card) return;
+
+  card.className = `job-card ${job.status}`;
+
+  if (job.status === 'done') {
+    card.innerHTML = `
+      <div class="job-header">
+        <span class="job-status status-done">done</span>
+        <span class="job-filename">${escHtml(job.filename)}</span>
+        <span class="job-time">${fmtTime(job.finishedAt)}</span>
+      </div>
+      <div class="job-text" id="text-${jobId}">
+        <button class="copy-btn" onclick="copyText('${jobId}')">copy</button>
+        ${escHtml(job.text || '(no text found)')}
+      </div>`;
+  } else if (job.status === 'failed') {
+    card.innerHTML = `
+      <div class="job-header">
+        <span class="job-status status-failed">failed</span>
+        <span class="job-filename">${escHtml(job.filename)}</span>
+        <span class="job-time">${fmtTime(job.finishedAt)}</span>
+      </div>
+      <div class="job-text">${escHtml(job.error || 'Unknown error')}</div>`;
+  }
+}
+
+// ─── Polling – check every 2s until job is done ───────────────────────────────
+function startPolling(jobId) {
+  if (pollers[jobId]) return;
+  pollers[jobId] = setInterval(async () => {
+    try {
+      const r   = await fetch(`/result/${jobId}`);
+      const job = await r.json();
+      if (job.status !== 'pending') {
+        clearInterval(pollers[jobId]);
+        delete pollers[jobId];
+        updateJobCard(jobId, job);
+      }
+    } catch { /* network glitch, retry next tick */ }
+  }, 2000);
+}
+
+// ─── Load all jobs on page load ───────────────────────────────────────────────
+async function loadJobs() {
+  try {
+    const jobs = await (await fetch('/jobs')).json();
+    if (!jobs.length) return;
+
+    const list = document.getElementById('jobs-list');
+    list.innerHTML = '';
+
+    for (const job of jobs) {
+      addJobCard(job.id, job.filename);
+      if (job.status !== 'pending') {
+        updateJobCard(job.id, job);
+      } else {
+        startPolling(job.id);
+      }
+    }
+  } catch { /* server might not be running in demo mode */ }
+}
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+function copyText(jobId) {
+  const el = document.getElementById(`text-${jobId}`);
+  const text = el.innerText.replace('copy', '').trim();
+  navigator.clipboard.writeText(text).then(() => showToast('📋 Copied!'));
+}
+
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3000);
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function fmtTime(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleTimeString();
+}
+
+// Load existing jobs on page open
+loadJobs();
+</script>
+</body>
+</html>

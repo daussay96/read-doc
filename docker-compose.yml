@@ -1,0 +1,77 @@
+version: "3.9"
+
+# ─────────────────────────────────────────────
+#  OCR-PIPE  –  Full pipeline in one command:
+#    docker-compose up --build
+# ─────────────────────────────────────────────
+
+services:
+
+  # ── 1. Message broker ───────────────────────
+  rabbitmq:
+    image: rabbitmq:3-management          # ships with browser UI on :15672
+    container_name: ocr-queue
+    ports:
+      - "5672:5672"                        # AMQP (used by services)
+      - "15672:15672"                      # Management dashboard (guest/guest)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      retries: 5
+
+  # ── 2. Object storage (S3-compatible) ───────
+  minio:
+    image: minio/minio
+    container_name: ocr-storage
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"                        # S3 API
+      - "9001:9001"                        # MinIO console
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      retries: 5
+
+  # ── 3. Upload / API service ──────────────────
+  upload-service:
+    build: ./upload-service
+    container_name: ocr-upload
+    ports:
+      - "3001:3001"
+    environment:
+      RABBITMQ_URL: amqp://rabbitmq
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      BUCKET_NAME: ocr-uploads
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      minio:    { condition: service_healthy }
+
+  # ── 4. OCR worker (Tesseract) ────────────────
+  worker-service:
+    build: ./worker-service
+    container_name: ocr-worker
+    environment:
+      RABBITMQ_URL: amqp://rabbitmq
+      MINIO_ENDPOINT: minio
+      MINIO_PORT: 9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      BUCKET_NAME: ocr-uploads
+      RESULT_BUCKET: ocr-results
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      minio:    { condition: service_healthy }
+    # Scale workers horizontally:  docker-compose up --scale worker-service=3
+    deploy:
+      replicas: 1
+
+volumes:
+  minio_data:

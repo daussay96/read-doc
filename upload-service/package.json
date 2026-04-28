@@ -1,0 +1,18 @@
+{
+    "name": "ocr-pipe-upload",
+    "version": "1.0.0",
+    "description": "Upload service – receives images, stores them, enqueues OCR jobs",
+    "main": "src/index.js",
+    "scripts": {
+      "start": "node src/index.js",
+      "dev": "nodemon src/index.js"
+    },
+    "dependencies": {
+      "amqplib": "^0.10.3",
+      "express": "^4.18.2",
+      "minio": "^7.1.3",
+      "multer": "^1.4.5-lts.1",
+      "uuid": "^9.0.0",
+      "cors": "^2.8.5"
+    }
+  }

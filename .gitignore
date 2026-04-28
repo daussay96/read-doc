@@ -1,0 +1,15 @@
+# Node
+node_modules/
+npm-debug.log
+
+# Cloudflare — never commit credentials
+.cloudflared/
+
+# Docker volumes
+minio_data/
+
+# Mac junk
+.DS_Store
+
+# Environment files
+.env

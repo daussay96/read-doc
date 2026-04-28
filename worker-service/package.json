@@ -1,0 +1,14 @@
+{
+    "name": "ocr-pipe-worker",
+    "version": "1.0.0",
+    "description": "OCR worker – dequeues jobs, runs Tesseract, publishes results",
+    "main": "src/worker.js",
+    "scripts": {
+      "start": "node src/worker.js"
+    },
+    "dependencies": {
+      "amqplib": "^0.10.3",
+      "minio": "^7.1.3",
+      "tesseract.js": "^5.0.4"
+    }
+  }
